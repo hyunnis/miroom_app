@@ -21,3 +21,12 @@ flutter:
     - assets/images/onboarding_1.png
     - assets/images/onboarding_2.png
     - assets/images/onboarding_3.png
+    - assets/images/crown.png
+    - assets/images/haksamo.png
+    - assets/images/ribbon.png
+    - assets/images/judge_base.png  
+    
+  fonts:
+    - family: Cafe24SsurroundAir
+      fonts:
+        - asset: assets/fonts/Cafe24SsurroundAir.otf

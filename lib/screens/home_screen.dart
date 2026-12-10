@@ -469,9 +469,15 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
               Expanded(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('MI+ROOM', style: TextStyle(
-                    fontSize: 24, letterSpacing: -0.8,
-                    fontWeight: FontWeight.w900, color: dark)),
+                  Image.asset(
+                    'assets/images/logo.png',
+                    width: 150,
+                    height: 41,
+                    alignment: Alignment.centerLeft,
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.high,
+                    semanticLabel: 'MI+ROOM 로고',
+                  ),
                   const SizedBox(height: 2),
                   Text(koreanDate(today), style: const TextStyle(
                     fontSize: 12, color: muted, fontWeight: FontWeight.w500)),

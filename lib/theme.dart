@@ -14,6 +14,7 @@ class MiColors {
 
 ThemeData miRoomTheme() {
   return ThemeData(
+    fontFamily: 'Cafe24SsurroundAir',
     useMaterial3: true,
     scaffoldBackgroundColor: MiColors.background,
     colorScheme: ColorScheme.fromSeed(
@@ -23,22 +24,22 @@ ThemeData miRoomTheme() {
       surface: Colors.white,
     ),
     textTheme: const TextTheme(
-      headlineMedium: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: MiColors.plum),
-      titleLarge: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: MiColors.ink),
-      titleMedium: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: MiColors.ink),
-      bodyMedium: TextStyle(fontSize: 14, height: 1.4, color: MiColors.ink),
+      headlineMedium: TextStyle(fontFamily: 'Cafe24SsurroundAir', fontSize: 25, fontWeight: FontWeight.w900, color: MiColors.plum),
+      titleLarge: TextStyle(fontFamily: 'Cafe24SsurroundAir', fontSize: 21, fontWeight: FontWeight.w800, color: MiColors.ink),
+      titleMedium: TextStyle(fontFamily: 'Cafe24SsurroundAir', fontSize: 17, fontWeight: FontWeight.w800, color: MiColors.ink),
+      bodyMedium: TextStyle(fontFamily: 'Cafe24SsurroundAir', fontSize: 14, height: 1.4, color: MiColors.ink),
     ),
     appBarTheme: const AppBarTheme(
       backgroundColor: MiColors.background,
       foregroundColor: MiColors.ink,
       centerTitle: true,
       elevation: 0,
-      titleTextStyle: TextStyle(color: MiColors.ink, fontWeight: FontWeight.w800, fontSize: 19),
+      titleTextStyle: TextStyle(fontFamily: 'Cafe24SsurroundAir', color: MiColors.ink, fontWeight: FontWeight.w800, fontSize: 19),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Colors.white,
-      hintStyle: const TextStyle(color: MiColors.muted),
+      hintStyle: const TextStyle(fontFamily: 'Cafe24SsurroundAir', color: MiColors.muted),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: MiColors.border)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: MiColors.border)),
