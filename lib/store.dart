@@ -18,6 +18,7 @@ class MiRoomStore extends ChangeNotifier {
   int selectedTab = 0;
   List<StudyTask> tasks = [];
   List<JudgmentRecord> records = [];
+  bool _didMigrateLegacySplit = false;
 
   // 레벨 초기화 이후 지급된 XP만 취소할 수 있도록 관리합니다.
   // 같은 미션을 체크/해제해도 경험치가 중복 지급되지 않습니다.
@@ -30,7 +31,10 @@ class MiRoomStore extends ChangeNotifier {
     final store = MiRoomStore._(SharedPreferencesAsync());
     try {
       final raw = await store._prefs.getString('mi_room_state');
-      if (raw != null) store._fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      if (raw != null) {
+        store._fromJson(jsonDecode(raw) as Map<String, dynamic>);
+        if (store._didMigrateLegacySplit) await store._save();
+      }
     } catch (error) {
       debugPrint('MI+ROOM local data could not be read: $error');
     }
@@ -50,6 +54,9 @@ class MiRoomStore extends ChangeNotifier {
         .whereType<Map>()
         .map((item) => StudyTask.fromJson(Map<String, dynamic>.from(item)))
         .toList();
+    // 예전 v11 방식에서 부모 미션 대신 2개로 늘어난 미완료 항목을
+    // 안전하게 감지할 수 있을 때만 중첩 단계로 변환합니다.
+    _migrateLegacyUnfinishedSplits();
     records = ((data['records'] as List?) ?? [])
         .whereType<Map>()
         .map((item) => JudgmentRecord.fromJson(Map<String, dynamic>.from(item)))
@@ -78,6 +85,50 @@ class MiRoomStore extends ChangeNotifier {
           }
           if (linked) break;
         }
+      }
+    }
+  }
+
+  // v11 저장 형식: originalId-split-timestamp-0, ...-1.
+  // 두 미션 모두 미완료이고 제목 규칙이 명확할 때만 자동 복구.
+  // 완료된 미션은 기존 판결과 XP를 보호하기 위해 그대로 둡니다.
+  void _migrateLegacyUnfinishedSplits() {
+    final oldId = RegExp(r'^(.*)-split-(\d+)-(\d+)$');
+    for (final task in tasks) {
+      var i = 0;
+      while (i + 1 < task.missions.length) {
+        final first = task.missions[i];
+        final second = task.missions[i + 1];
+        final match1 = oldId.firstMatch(first.id);
+        final match2 = oldId.firstMatch(second.id);
+        if (match1 == null || match2 == null ||
+            match1.group(1) != match2.group(1) ||
+            match1.group(2) != match2.group(2) ||
+            match1.group(3) != '0' || match2.group(3) != '1' ||
+            first.done || second.done ||
+            !first.title.endsWith(' 준비하기')) {
+          i++;
+          continue;
+        }
+        final parentTitle = first.title.substring(0, first.title.length - ' 준비하기'.length);
+        if (parentTitle.isEmpty || !second.title.startsWith('$parentTitle ')) {
+          i++;
+          continue;
+        }
+        final originalId = match1.group(1)!;
+        task.missions.replaceRange(i, i + 2, [
+          SmallMission(
+            id: originalId,
+            title: parentTitle,
+            minutes: first.minutes + second.minutes,
+            substeps: [
+              MissionSubstep(id: '$originalId-legacy-0', title: first.title),
+              MissionSubstep(id: '$originalId-legacy-1', title: second.title),
+            ],
+          ),
+        ]);
+        _didMigrateLegacySplit = true;
+        i++;
       }
     }
   }
@@ -174,9 +225,121 @@ class MiRoomStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 전체 미션 진행률은 판결 기록 초기화 여부와 관계없이 체크 상태로 계산합니다.
+  int get missionCount => tasks.fold<int>(0, (sum, task) => sum + task.missions.length);
+  int get doneMissionCount => tasks.fold<int>(0, (sum, task) => sum + task.completedCount);
+  double get overallProgress => missionCount == 0 ? 0 : doneMissionCount / missionCount;
+
+  /// 미완료 과제의 마감일만 변경합니다. 미션, 판결, 경험치는 그대로 둡니다.
+  Future<bool> rescheduleTask(String taskId, DateTime date) async {
+    final index = tasks.indexWhere((task) => task.id == taskId);
+    if (index < 0 || tasks[index].isCompleted) return false;
+    tasks[index].dueAt = DateTime(date.year, date.month, date.day);
+    await _save();
+    return true;
+  }
+
+  /// 기존 미션 번호는 그대로 두고, 그 안에 2~5개의 세부 단계를 만듭니다.
+  /// 이미 완료된 세부 단계가 있으면 진행 기록 보호를 위해 수정하지 않습니다.
+  Future<bool> splitIncompleteMission(
+    String taskId,
+    String missionId,
+    List<String> newTitles,
+  ) async {
+    final taskIndex = tasks.indexWhere((task) => task.id == taskId);
+    if (taskIndex < 0) return false;
+    final task = tasks[taskIndex];
+    final missionIndex = task.missions.indexWhere((mission) => mission.id == missionId);
+    if (missionIndex < 0) return false;
+    final mission = task.missions[missionIndex];
+    if (mission.done || mission.substeps.any((step) => step.done)) return false;
+
+    final titles = newTitles.map((title) => title.trim())
+        .where((title) => title.isNotEmpty).toList();
+    if (titles.length < 2 || titles.length > 5) return false;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    mission.substeps
+      ..clear()
+      ..addAll([
+        for (var i = 0; i < titles.length; i++)
+          MissionSubstep(
+            id: '${mission.id}-step-$stamp-$i',
+            title: titles[i],
+          ),
+      ]);
+    await _save();
+    return true;
+  }
+
+  /// 세부 단계는 각각 체크하되, 모두 완료했을 때 원래 미션에만 +30 XP 지급.
+  /// 전부 완료 후 하나를 해제하면 판결과 보상도 다시 되돌립니다.
+  Future<bool> toggleMissionSubstep(
+    String taskId, String missionId, String substepId,
+  ) async {
+    final taskIndex = tasks.indexWhere((task) => task.id == taskId);
+    if (taskIndex < 0) return false;
+    final task = tasks[taskIndex];
+    final missionIndex = task.missions.indexWhere((m) => m.id == missionId);
+    if (missionIndex < 0) return false;
+    final mission = task.missions[missionIndex];
+    final stepIndex = mission.substeps.indexWhere((s) => s.id == substepId);
+    if (stepIndex < 0) return false;
+
+    final step = mission.substeps[stepIndex];
+    step.done = !step.done;
+    final allDone = mission.substeps.every((item) => item.done);
+    if (allDone && !mission.done) {
+      mission.done = true;
+      totalXp += 30;
+      final key = _missionKey(taskId, missionId);
+      _creditedMissionKeys.add(key);
+      records.insert(0, JudgmentRecord(
+        id: 'mission:$key',
+        title: mission.title,
+        taskTitle: task.title,
+        completedAt: DateTime.now(),
+        xp: 30,
+      ));
+    } else if (!allDone && mission.done) {
+      mission.done = false;
+      _reverseMissionCredit(task, mission);
+    }
+    await _save();
+    return true;
+  }
+
+  void _reverseMissionCredit(StudyTask task, SmallMission mission) {
+    final key = _missionKey(task.id, mission.id);
+    if (_creditedMissionKeys.remove(key)) {
+      totalXp = totalXp >= 30 ? totalXp - 30 : 0;
+    }
+    var recordIndex = records.indexWhere((record) => record.id == 'mission:$key');
+    if (recordIndex == -1) {
+      recordIndex = records.indexWhere((record) =>
+          record.taskTitle == task.title && record.title == mission.title);
+    }
+    if (recordIndex != -1) records.removeAt(recordIndex);
+  }
+
   Future<void> addTask(StudyTask task) async {
     tasks.insert(0, task);
     await _save();
+  }
+
+  /// 과제를 취소하면 과제와 미션만 목록에서 제거합니다.
+  /// 이미 얻은 XP와 판결 기록은 보존합니다 (달성 이력 보호).
+  Future<bool> cancelTask(String taskId) async {
+    final index = tasks.indexWhere((task) => task.id == taskId);
+    if (index == -1) return false;
+
+    final task = tasks.removeAt(index);
+    // 삭제된 미션을 완료 취소할 수 없으므로 XP 크레딧 추적 키만 정리합니다.
+    final creditedKeys = task.missions
+        .map((mission) => _missionKey(task.id, mission.id))
+        .toSet();
+    _creditedMissionKeys.removeAll(creditedKeys);
+    await _save();
+    return true;
   }
 
   Future<bool> completeMission(String taskId, String missionId) async {
@@ -187,6 +350,9 @@ class MiRoomStore extends ChangeNotifier {
     if (missionIndex == -1) return false;
     final mission = task.missions[missionIndex];
     if (mission.done) return false;
+    // 세부 단계가 있으면 체크를 모두 마쳐야 부모 미션이 완료됩니다.
+    if (mission.substeps.isNotEmpty &&
+        mission.substeps.any((step) => !step.done)) return false;
     mission.done = true;
     totalXp += 30;
     final key = _missionKey(taskId, missionId);
@@ -215,18 +381,11 @@ class MiRoomStore extends ChangeNotifier {
     if (!mission.done) return false;
 
     mission.done = false;
-    final key = _missionKey(taskId, missionId);
-    if (_creditedMissionKeys.remove(key)) {
-      totalXp = totalXp >= 30 ? totalXp - 30 : 0;
+    // 부모 완료를 취소하면 세부 단계도 모두 새로 시작할 수 있습니다.
+    for (final step in mission.substeps) {
+      step.done = false;
     }
-
-    // 새 기록은 고유 ID로 삭제. 기존 v7 기록은 과제명/미션명으로 역호환.
-    var recordIndex = records.indexWhere((record) => record.id == 'mission:$key');
-    if (recordIndex == -1) {
-      recordIndex = records.indexWhere((record) =>
-          record.taskTitle == task.title && record.title == mission.title);
-    }
-    if (recordIndex != -1) records.removeAt(recordIndex);
+    _reverseMissionCredit(task, mission);
 
     await _save();
     return true;

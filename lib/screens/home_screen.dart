@@ -17,28 +17,112 @@ class HomeShell extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedBuilder(
         animation: store,
         builder: (context, _) => Scaffold(
-          body: SafeArea(child: IndexedStack(index: store.selectedTab, children: [
-            _HomeTab(store: store),
-            GrowthTab(store: store),
-            HistoryTab(store: store),
-            SettingsTab(store: store),
-          ])),
-          bottomNavigationBar: SafeArea(top: false, child: NavigationBar(
-            height: 70,
-            backgroundColor: Colors.white,
-            selectedIndex: store.selectedTab,
-            indicatorColor: MiColors.lavenderSoft,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            onDestinationSelected: store.setTab,
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: '홈'),
-              NavigationDestination(icon: Icon(Icons.pets_outlined), selectedIcon: Icon(Icons.pets), label: '내 판사'),
-              NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: '기록'),
-              NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: '설정'),
-            ],
-          )),
+          backgroundColor: const Color(0xFFFAF8FF),
+          body: SafeArea(
+            child: IndexedStack(index: store.selectedTab, children: [
+              _HomeTab(store: store),
+              GrowthTab(store: store),
+              HistoryTab(store: store),
+              SettingsTab(store: store),
+            ]),
+          ),
+          bottomNavigationBar: SafeArea(
+            top: false,
+            child: Container(
+              height: 64,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: Color(0xFFEEE9F2))),
+              ),
+              child: Row(children: [
+                _MiBottomItem(
+                  icon: Icons.home_outlined, selectedIcon: Icons.home_rounded,
+                  label: '홈', index: 0, selectedIndex: store.selectedTab,
+                  onTap: store.setTab,
+                ),
+                _MiBottomItem(
+                  icon: Icons.pets_outlined, selectedIcon: Icons.pets_rounded,
+                  label: '내 판사', index: 1, selectedIndex: store.selectedTab,
+                  onTap: store.setTab,
+                ),
+                _MiBottomItem(
+                  icon: Icons.receipt_long_outlined,
+                  selectedIcon: Icons.receipt_long_rounded,
+                  label: '기록', index: 2, selectedIndex: store.selectedTab,
+                  onTap: store.setTab,
+                ),
+                _MiBottomItem(
+                  icon: Icons.settings_outlined,
+                  selectedIcon: Icons.settings_rounded,
+                  label: '설정', index: 3, selectedIndex: store.selectedTab,
+                  onTap: store.setTab,
+                ),
+              ]),
+            ),
+          ),
         ),
       );
+}
+
+// 탭은 작게, 터치 영역은 충분히 크게 유지합니다 (각 탭 64px 높이).
+class _MiBottomItem extends StatelessWidget {
+  const _MiBottomItem({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.index,
+    required this.selectedIndex,
+    required this.onTap,
+  });
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final int index;
+  final int selectedIndex;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = index == selectedIndex;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: InkWell(
+          onTap: () => onTap(index),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 7, bottom: 4),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  height: 28,
+                  width: 54,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: selected ? const Color(0xFFEEE5FA) : Colors.transparent,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Icon(selected ? selectedIcon : icon,
+                    size: 22,
+                    color: selected ? const Color(0xFF895CC7) : const Color(0xFF877E8D)),
+                ),
+                const SizedBox(height: 3),
+                Text(label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                    color: selected ? const Color(0xFF895CC7) : const Color(0xFF877E8D),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _HomeTab extends StatefulWidget {
@@ -137,9 +221,10 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
     // Flutter 텍스트를 위에 올립니다. 고양이 그림은 그대로 유지됩니다.
     const imageWidth = 505.0;
     const imageHeight = 316.0;
-    const viewHeight = 230.0;
     return LayoutBuilder(builder: (context, constraints) {
       final viewWidth = constraints.maxWidth;
+      // 기존 배경을 거의 다 보여주면서 상하 여백만 살짝 줄입니다.
+      final viewHeight = viewWidth * 0.55;
       final scale = max(viewWidth / imageWidth, viewHeight / imageHeight);
       final dx = (viewWidth - imageWidth * scale) / 2;
       final dy = (viewHeight - imageHeight * scale) / 2;
@@ -206,6 +291,12 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
 
   Future<void> _toggleMissionFromHome(MissionSelection selection) async {
     final mission = selection.mission;
+    // 자식 단계가 있는 미션은 홈에서 바로 완료 처리하지 않고
+    // 세부 체크리스트로 이동합니다. +30 XP는 모든 단계 완료 시 한 번만 지급.
+    if (!mission.done && mission.substeps.isNotEmpty) {
+      openMission(context, selection);
+      return;
+    }
     final key = '${selection.task.id}::${mission.id}';
     if (_updatingMissionKeys.contains(key)) return;
     final wasDone = mission.done;
@@ -221,6 +312,17 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
       if (mounted) setState(() => _updatingMissionKeys.remove(key));
     }
     if (!mounted) return;
+
+    // 체크 해제는 조용히 처리하고, 새로 완료한 경우에만 판사냥이 축하 팝업.
+    if (success && !wasDone) {
+      await showMiRoomMissionSuccessDialog(
+        context,
+        missionTitle: mission.title,
+        promotedFrom: previousRank != store.judgeTitle ? previousRank : null,
+        promotedTo: store.judgeTitle,
+      );
+      return;
+    }
 
     String message;
     if (!success) {
@@ -239,6 +341,104 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
     ));
   }
 
+  // 일러스트 대신 작은 의미 있는 아이콘을 넣어 빈 보라 네모를 없앱니다.
+  IconData _iconForMission(String title) {
+    if (title.contains('자료') || title.contains('강의') || title.contains('책')) {
+      return Icons.menu_book_rounded;
+    }
+    if (title.contains('집중') || title.contains('분') || title.contains('공부')) {
+      return Icons.timer_outlined;
+    }
+    if (title.contains('레포트') || title.contains('작성') || title.contains('목차')) {
+      return Icons.edit_note_rounded;
+    }
+    if (title.contains('발표') || title.contains('슬라이드')) {
+      return Icons.co_present_rounded;
+    }
+    return Icons.checklist_rounded;
+  }
+
+  // 기능은 체크박스지만 모양은 사용자 피그마 시안의 라디오 버튼입니다.
+  Widget _missionRadio(bool done, bool saving) {
+    if (saving) {
+      return const SizedBox(
+        width: 24, height: 24,
+        child: CircularProgressIndicator(strokeWidth: 2, color: MiColors.lavender),
+      );
+    }
+    return Container(
+      width: 27, height: 27,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFF28232D), width: 1.7),
+      ),
+      child: done
+          ? const DecoratedBox(decoration: BoxDecoration(
+              shape: BoxShape.circle, color: Color(0xFF9D73DD)))
+          : null,
+    );
+  }
+
+  Widget _missionRow(MissionSelection selection) {
+    final done = selection.mission.done;
+    final key = '${selection.task.id}::${selection.mission.id}';
+    final saving = _updatingMissionKeys.contains(key);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(children: [
+        Container(
+          height: 39, width: 39,
+          decoration: BoxDecoration(
+            color: done ? const Color(0xFFF3EFF8) : const Color(0xFFF0E8FA),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          alignment: Alignment.center,
+          child: Icon(_iconForMission(selection.mission.title),
+            size: 20,
+            color: done ? const Color(0xFFB9ABCC) : const Color(0xFF9670CF)),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: done ? null : () => openMission(context, selection),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(selection.mission.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.3,
+                      fontWeight: FontWeight.w700,
+                      color: done ? const Color(0xFFA59AAC) : const Color(0xFF3D3547),
+                      decoration: done ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  if (selection.mission.substeps.isNotEmpty)
+                    Text('작은 단계 ${selection.mission.doneSubstepCount}/${selection.mission.substeps.length}',
+                      style: const TextStyle(fontSize: 11, color: Color(0xFF8E829B))),
+                ],
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: done ? '완료 체크 해제' : (selection.mission.substeps.isNotEmpty ? '작은 단계 체크하기' : '미션 완료로 표시'),
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          onPressed: saving ? null : () => _toggleMissionFromHome(selection),
+          icon: _missionRadio(done, saving),
+        ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final allMissions = <MissionSelection>[];
@@ -251,149 +451,213 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
       }
     }
     final today = DateTime.now();
-    return ListView(padding: const EdgeInsets.fromLTRB(20, 18, 20, 26), children: [
-      const Text('MI + ROOM', style: TextStyle(fontSize: 28, color: MiColors.plum, fontWeight: FontWeight.w900)),
-      const SizedBox(height: 14),
-      Row(children: [
-        Expanded(child: Text(koreanDate(today), style: const TextStyle(fontSize: 18, color: MiColors.ink, fontWeight: FontWeight.w900))),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          constraints: const BoxConstraints(maxWidth: 180),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(30)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Text('⚖️', style: TextStyle(fontSize: 18)),
-            const SizedBox(width: 5),
-            Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Lv.${store.level} ${store.judgeTitle}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
-              const SizedBox(height: 3),
-              ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: store.levelProgress / 100, backgroundColor: MiColors.lavenderSoft, color: MiColors.lavender, minHeight: 6)),
-            ])),
-          ]),
-        ),
-      ]),
-      const SizedBox(height: 6),
-      ClipRRect(borderRadius: BorderRadius.circular(18), child: _judgeImage()),
-      const SizedBox(height: 6),
-      PurpleButton(
-        label: pending.isEmpty ? '새로운 미션 만들기' : '오늘의 미션 시작',
-        onPressed: () {
-          if (pending.isNotEmpty) {
-            openMission(context, pending.first);
-          } else {
-            _openPage(context, TaskCreateScreen(store: store));
-          }
-        },
-      ),
-      const SizedBox(height: 24),
-      SectionLabel('⭐ 오늘의 미션', trailing: TextButton(
-        onPressed: () => _openPage(context, TaskListScreen(store: store)),
-        child: const Text('전체 보기 ›', style: TextStyle(color: MiColors.lavender, fontWeight: FontWeight.w800)),
-      )),
-      const SizedBox(height: 9),
-      MiCard(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: allMissions.isEmpty
-            ? const Padding(
-                padding: EdgeInsets.all(18),
-                child: Text('아직 미션이 없어요.\n새 과제를 등록해서 작은 시작을 만들어보세요!'),
-              )
-            : Column(
-                children: allMissions.take(4).map((selection) {
-                  final done = selection.mission.done;
-                  final missionKey = '${selection.task.id}::${selection.mission.id}';
-                  final saving = _updatingMissionKeys.contains(missionKey);
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(18),
-                    onTap: done ? null : () => openMission(context, selection),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 43,
-                            height: 43,
-                            decoration: BoxDecoration(
-                              color: done ? MiColors.lavenderSoft : MiColors.lavender,
-                              borderRadius: BorderRadius.circular(13),
-                            ),
-                            child: done
-                                ? const Icon(Icons.check_rounded, color: MiColors.lavender)
-                                : null,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              selection.mission.title,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w900,
-                                fontSize: 16,
-                                color: done ? MiColors.muted : MiColors.ink,
-                                decoration: done ? TextDecoration.lineThrough : null,
-                              ),
-                            ),
-                          ),
-                          // 행을 누르면 타이머 화면, 동그라미를 누르면 체크/해제.
-                          IconButton(
-                            tooltip: done ? '완료 체크 해제하기' : '미션 바로 완료하기',
-                            onPressed: saving
-                                ? null
-                                : () => _toggleMissionFromHome(selection),
-                            icon: saving
-                                ? const SizedBox(
-                                    width: 22, height: 22,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
-                                  )
-                                : Container(
-                                    width: 30,
-                                    height: 30,
-                                    padding: const EdgeInsets.all(4),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: Colors.white,
-                                      border: Border.all(color: Colors.black, width: 2),
-                                    ),
-                                    child: done
-                                        ? Container(
-                                            decoration: const BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: MiColors.lavender,
-                                            ),
-                                          )
-                                        : null,
-                                  ),
-                          ),
-                        ],
-                      ),
+    final hasOverdue = store.tasks.any((task) =>
+      !task.isCompleted && task.dueAt != null &&
+      DateTime(task.dueAt!.year, task.dueAt!.month, task.dueAt!.day)
+        .isBefore(DateTime(today.year, today.month, today.day)));
+    const primary = Color(0xFF9D73DD);
+    const dark = Color(0xFF402A47);
+    const muted = Color(0xFF8E829B);
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 36),
+          children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('MI+ROOM', style: TextStyle(
+                    fontSize: 24, letterSpacing: -0.8,
+                    fontWeight: FontWeight.w900, color: dark)),
+                  const SizedBox(height: 2),
+                  Text(koreanDate(today), style: const TextStyle(
+                    fontSize: 12, color: muted, fontWeight: FontWeight.w500)),
+                ],
+              )),
+              Container(
+                width: 154,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFEFE8F4)),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('⚖️  Lv.${store.level} ${store.judgeTitle}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12,
+                      color: dark, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 7),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(5),
+                    child: LinearProgressIndicator(
+                      value: store.levelProgress / 100,
+                      minHeight: 5,
+                      backgroundColor: const Color(0xFFEEE7F7),
+                      color: primary,
                     ),
-                  );
-                }).toList(),
+                  ),
+                ]),
               ),
-      ),
-      const SizedBox(height: 14),
-      InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: () => store.setTab(2),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: MiColors.lavenderSoft, borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white, width: 2)),
-          child: const Row(children: [
-            Icon(Icons.receipt_long_rounded, color: MiColors.lavender, size: 34),
-            SizedBox(width: 10),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('판결 기록', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-              Text('오늘의 미션과 결과를 확인해봐요', style: TextStyle(color: MiColors.muted, fontSize: 12)),
-            ])),
-            Icon(Icons.chevron_right),
-          ]),
+            ]),
+            const SizedBox(height: 15),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(21),
+              child: _judgeImage(),
+            ),
+            const SizedBox(height: 11),
+            SizedBox(
+              height: 51,
+              child: FilledButton.icon(
+                onPressed: () {
+                  if (pending.isNotEmpty) {
+                    openMission(context, pending.first);
+                  } else {
+                    _openPage(context, TaskCreateScreen(store: store));
+                  }
+                },
+                icon: Icon(pending.isEmpty ? Icons.add_rounded : Icons.play_arrow_rounded, size: 21),
+                label: Text(pending.isEmpty ? '새로운 미션 만들기' : '오늘의 미션 시작',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Row(children: [
+              const Expanded(child: Text('오늘의 미션', style: TextStyle(
+                fontSize: 19, fontWeight: FontWeight.w900, color: dark))),
+              TextButton(
+                onPressed: () => _openPage(context, TaskListScreen(store: store)),
+                style: TextButton.styleFrom(foregroundColor: primary, padding: EdgeInsets.zero),
+                child: const Text('전체 보기  ›', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              ),
+            ]),
+            const SizedBox(height: 4),
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(21),
+                border: Border.all(color: const Color(0xFFF0EAF4)),
+              ),
+              padding: const EdgeInsets.fromLTRB(15, 14, 15, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Expanded(child: Text('전체 미션 진행률', style: TextStyle(
+                    fontSize: 12, color: muted, fontWeight: FontWeight.w600))),
+                  Text('${store.doneMissionCount}/${store.missionCount}개',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: dark)),
+                ]),
+                const SizedBox(height: 9),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: store.overallProgress,
+                    minHeight: 6,
+                    color: primary,
+                    backgroundColor: const Color(0xFFF0EBF6),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(store.missionCount == 0
+                  ? '미션을 등록하면 진행률을 확인할 수 있어요.'
+                  : '작은 미션을 하나씩 완료해봐요!',
+                  style: const TextStyle(fontSize: 11, color: muted)),
+                const SizedBox(height: 10),
+                if (allMissions.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(child: Text(
+                      '아직 등록한 미션이 없어요.\n아래에서 첫 과제를 추가해봐요!',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: muted, height: 1.5),
+                    )),
+                  )
+                else
+                  ...allMissions.take(3).toList().asMap().entries.map((entry) => Column(
+                    children: [
+                      if (entry.key > 0)
+                        const Divider(height: 1, thickness: 0.7, color: Color(0xFFF2EEF6)),
+                      _missionRow(entry.value),
+                    ],
+                  )),
+                if (allMissions.length > 3) ...[
+                  const SizedBox(height: 7),
+                  Center(child: TextButton(
+                    onPressed: () => _openPage(context, TaskListScreen(store: store)),
+                    child: Text('나머지 ${allMissions.length - 3}개 미션 더 보기',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  )),
+                ],
+              ]),
+            ),
+            if (hasOverdue) ...[
+              const SizedBox(height: 11),
+              InkWell(
+                borderRadius: BorderRadius.circular(15),
+                onTap: () => _openPage(context, TaskListScreen(store: store)),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF4EB),
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: const Row(children: [
+                    Icon(Icons.event_note_outlined, size: 20, color: Color(0xFFB3784C)),
+                    SizedBox(width: 10),
+                    Expanded(child: Text('미완료 과제를 내일로 옮기거나 다시 나눠볼까요?',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF805737), fontWeight: FontWeight.w600))),
+                    Icon(Icons.chevron_right_rounded, size: 21, color: Color(0xFFB3784C)),
+                  ]),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => store.setTab(2),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1EAF9),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Row(children: [
+                  Icon(Icons.receipt_long_rounded, size: 23, color: primary),
+                  SizedBox(width: 12),
+                  Expanded(child: Text('판결 기록', style: TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w800, color: dark))),
+                  Icon(Icons.chevron_right_rounded, size: 21, color: primary),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 49,
+              child: OutlinedButton.icon(
+                onPressed: () => _openPage(context, TaskCreateScreen(store: store)),
+                icon: const Icon(Icons.add_rounded, size: 21),
+                label: const Text('새 과제 등록하기',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: dark,
+                  backgroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xFFDDD0EF)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
-      const SizedBox(height: 15),
-      OutlinedButton.icon(
-        onPressed: () => _openPage(context, TaskCreateScreen(store: store)),
-        icon: const Icon(Icons.add), label: const Text('새 과제 등록하기'),
-        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14), foregroundColor: MiColors.plum, side: const BorderSide(color: MiColors.lavender)),
-      ),
-    ]);
+    );
   }
 }
 
@@ -487,6 +751,6 @@ class SettingsTab extends StatelessWidget {
         const SizedBox(height: 22),
         PurpleButton(label: '로그아웃', onPressed: store.logout, secondary: true),
         const SizedBox(height: 18),
-        const Text('MI+ROOM v0.1  ·  Flutter 데모\n계정 인증과 서버 연동은 아직 구현되지 않았습니다.', textAlign: TextAlign.center, style: TextStyle(color: MiColors.muted, fontSize: 12)),
+        const Text('MI+ROOM  ·  앱 정보\n현재 서버 계정 인증 기능은 연결되어 있지 않습니다.', textAlign: TextAlign.center, style: TextStyle(color: MiColors.muted, fontSize: 12)),
       ]);
 }

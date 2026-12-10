@@ -4,8 +4,11 @@ import '../theme.dart';
 import '../widgets/ui.dart';
 
 class OnboardingScreen extends StatefulWidget {
-  const OnboardingScreen({super.key, required this.store});
+  const OnboardingScreen({super.key, required this.store, this.onFinished});
   final MiRoomStore store;
+  // When provided, let the root entry flow close onboarding without
+  // resetting the user's saved login state or task history.
+  final VoidCallback? onFinished;
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
@@ -14,9 +17,24 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final controller = PageController();
   int current = 0;
   final pages = const [
-    (Icons.cloud_outlined, '해야 할 일은 많은데,\n시작이 막막한가요?', '작은 시작이 어려웠던 하루도 괜찮아요.'),
-    (Icons.checklist_rounded, '큰 과제도 작은 미션으로\n나누면 쉬워져요!', '부담 없는 한 단계부터 시작해요.'),
-    (Icons.gavel_rounded, '미션을 완료할 때마다\n판사님이 응원해드려요!', '긍정적인 판결과 경험치로 차곡차곡 성장해요.'),
+    (
+      '해야 할 일은 많은데,\n시작이 막막한가요?',
+      '작은 시작이 어려웠던 하루도 괜찮아요.',
+      'assets/images/onboarding_1.png',
+      '시작이 막막한 MI+ROOM 고양이',
+    ),
+    (
+      '큰 과제도 작은 미션으로\n나누면 쉬워져요!',
+      '부담 없는 한 단계부터 시작해요.',
+      'assets/images/onboarding_3.png',
+      '작은 단계로 나누는 생각 중인 MI+ROOM 고양이',
+    ),
+    (
+      '미션을 완료할 때마다\n판사님이 응원해드려요!',
+      '긍정적인 판결과 경험치로 차곡차곡 성장해요.',
+      'assets/images/onboarding_2.png',
+      '판결 체크리스트와 함께 응원하는 MI+ROOM 고양이',
+    ),
   ];
 
   @override
@@ -25,9 +43,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
+  void _finish() {
+    if (widget.onFinished != null) {
+      widget.onFinished!();
+    } else {
+      widget.store.finishOnboarding();
+    }
+  }
+
   void next() {
     if (current == pages.length - 1) {
-      widget.store.finishOnboarding();
+      _finish();
     } else {
       controller.nextPage(duration: const Duration(milliseconds: 280), curve: Curves.easeInOut);
     }
@@ -40,8 +66,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 22),
             child: Column(children: [
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Text('MI + ROOM', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: MiColors.plum)),
-                TextButton(onPressed: widget.store.finishOnboarding, child: const Text('건너뛰기')),
+                Image.asset(
+                  'assets/images/logo.png',
+                  width: 148,
+                  height: 48,
+                  fit: BoxFit.contain,
+                  alignment: Alignment.centerLeft,
+                  filterQuality: FilterQuality.high,
+                  semanticLabel: 'MI+ROOM 로고',
+                ),
+                TextButton(onPressed: _finish, child: const Text('건너뛰기')),
               ]),
               Expanded(child: PageView.builder(
                 controller: controller,
@@ -49,17 +83,55 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 onPageChanged: (index) => setState(() => current = index),
                 itemBuilder: (context, index) {
                   final page = pages[index];
-                  return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Container(
-                      width: 240, height: 240,
-                      decoration: const BoxDecoration(shape: BoxShape.circle, color: MiColors.lavenderSoft),
-                      child: Center(child: Icon(page.$1, color: MiColors.lavender, size: 120)),
-                    ),
-                    const SizedBox(height: 45),
-                    Text(page.$2, textAlign: TextAlign.center, style: const TextStyle(fontSize: 26, height: 1.42, fontWeight: FontWeight.w900, color: MiColors.plum)),
-                    const SizedBox(height: 18),
-                    Text(page.$3, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: MiColors.muted)),
-                  ]);
+                  return LayoutBuilder(
+                    builder: (context, constraints) {
+                      // Scale the artwork to the available screen width. Cropped
+                      // transparent PNGs avoid the old large blank space.
+                      final imageWidth = constraints.maxWidth > 560
+                          ? 560.0
+                          : constraints.maxWidth;
+                      final imageMaxHeight = constraints.maxHeight * 0.62;
+                      return Center(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: imageWidth,
+                                  maxHeight: imageMaxHeight,
+                                ),
+                                child: Image.asset(
+                                  page.$3,
+                                  width: imageWidth,
+                                  fit: BoxFit.contain,
+                                  filterQuality: FilterQuality.high,
+                                  semanticLabel: page.$4,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                page.$1,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 26,
+                                  height: 1.32,
+                                  fontWeight: FontWeight.w900,
+                                  color: MiColors.plum,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                page.$2,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(fontSize: 15, color: MiColors.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  );
                 },
               )),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: List.generate(pages.length, (index) => Container(
@@ -120,11 +192,11 @@ class _AuthScreenState extends State<AuthScreen> {
             const FieldLabel('비밀번호'),
             TextField(controller: password, obscureText: obscure, decoration: InputDecoration(hintText: '비밀번호 입력', suffixIcon: IconButton(onPressed: () => setState(() => obscure = !obscure), icon: Icon(obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined)))),
             const SizedBox(height: 26),
-            PurpleButton(label: '로그인 (데모)', onPressed: login),
+            PurpleButton(label: '로그인', onPressed: login),
             const SizedBox(height: 17),
             TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SignupScreen(store: widget.store))), child: const Text('아직 회원이 아니신가요?  회원가입')),
             const SizedBox(height: 28),
-            const MiCard(color: MiColors.lavenderPale, child: Text('현재는 시연용 로그인입니다. 서버에서 계정을 인증하지 않으며, 비밀번호는 저장하지 않습니다.', style: TextStyle(color: MiColors.muted, fontSize: 12))),
+            const MiCard(color: MiColors.lavenderPale, child: Text('현재 서버를 통한 계정 인증은 지원하지 않으며, 비밀번호는 저장하지 않습니다.', style: TextStyle(color: MiColors.muted, fontSize: 12))),
           ]),
         )),
       );
@@ -173,11 +245,11 @@ class _SignupScreenState extends State<SignupScreen> {
           const FieldLabel('비밀번호 확인'),
           TextField(controller: confirm, obscureText: true, decoration: const InputDecoration(hintText: '비밀번호 다시 입력')),
           const SizedBox(height: 15),
-          CheckboxListTile(value: agree, onChanged: (value) => setState(() => agree = value ?? false), title: const Text('데모 앱 이용에 동의합니다', style: TextStyle(fontSize: 14)), controlAffinity: ListTileControlAffinity.leading, contentPadding: EdgeInsets.zero),
+          CheckboxListTile(value: agree, onChanged: (value) => setState(() => agree = value ?? false), title: const Text('로그인 정보 저장 안내를 확인했습니다', style: TextStyle(fontSize: 14)), controlAffinity: ListTileControlAffinity.leading, contentPadding: EdgeInsets.zero),
           const SizedBox(height: 27),
           PurpleButton(label: '다음', onPressed: next),
           const SizedBox(height: 10),
-          const Text('※ 실제 약관 동의 및 회원 인증은 추후 서버 연동 단계에서 구현합니다.', style: TextStyle(color: MiColors.muted, fontSize: 12)),
+          const Text('계정 인증 기능은 추후 서버 연동 시 제공됩니다.', style: TextStyle(color: MiColors.muted, fontSize: 12)),
         ])),
       );
 }

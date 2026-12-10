@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>API_KEY</key>
+	<string>AIzaSyCOKE9Q9AvbDZcAf4XmsEztvnyCRbmyQ0U</string>
+	<key>GCM_SENDER_ID</key>
+	<string>327145849039</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>com.example.miroomApp</string>
+	<key>PROJECT_ID</key>
+	<string>miroom-aa4dc</string>
+	<key>STORAGE_BUCKET</key>
+	<string>miroom-aa4dc.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false></false>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false></false>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true></true>
+	<key>IS_GCM_ENABLED</key>
+	<true></true>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true></true>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:327145849039:ios:495aa031a4cd36c72ef7ba</string>
+</dict>
+</plist>
