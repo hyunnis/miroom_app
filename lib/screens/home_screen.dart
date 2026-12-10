@@ -200,12 +200,54 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
     _openPage(context, MissionFocusScreen(store: store, selection: selection));
   }
 
+  // 오른쪽 동그라미를 누를 때마다 완료 ↔ 미완료로 전환합니다.
+  // 같은 미션을 연속 터치하는 동안에는 저장이 끝날 때까지 중복 입력을 막습니다.
+  final Set<String> _updatingMissionKeys = <String>{};
+
+  Future<void> _toggleMissionFromHome(MissionSelection selection) async {
+    final mission = selection.mission;
+    final key = '${selection.task.id}::${mission.id}';
+    if (_updatingMissionKeys.contains(key)) return;
+    final wasDone = mission.done;
+    final previousRank = store.judgeTitle;
+    setState(() => _updatingMissionKeys.add(key));
+
+    bool success = false;
+    try {
+      success = wasDone
+          ? await store.uncompleteMission(selection.task.id, mission.id)
+          : await store.completeMission(selection.task.id, mission.id);
+    } finally {
+      if (mounted) setState(() => _updatingMissionKeys.remove(key));
+    }
+    if (!mounted) return;
+
+    String message;
+    if (!success) {
+      message = '미션 상태를 변경할 수 없었어요.';
+    } else if (wasDone) {
+      message = '↩ 체크 해제! 미션을 다시 시작할 수 있어요.';
+    } else if (previousRank != store.judgeTitle) {
+      message = '✅ 미션 완료! +30 XP · 🎉 ${store.judgeTitle} 승진!';
+    } else {
+      message = '✅ 미션 완료! +30 XP · 잘했어요!';
+    }
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
+    final allMissions = <MissionSelection>[];
     final pending = <MissionSelection>[];
     for (final task in store.tasks) {
       for (final mission in task.missions) {
-        if (!mission.done) pending.add(MissionSelection(task, mission));
+        final selection = MissionSelection(task, mission);
+        allMissions.add(selection);
+        if (!mission.done) pending.add(selection);
       }
     }
     final today = DateTime.now();
@@ -248,19 +290,85 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
         child: const Text('전체 보기 ›', style: TextStyle(color: MiColors.lavender, fontWeight: FontWeight.w800)),
       )),
       const SizedBox(height: 9),
-      MiCard(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8), child: pending.isEmpty
-          ? const Padding(padding: EdgeInsets.all(18), child: Text('완료하지 않은 미션이 없어요.\n새 과제를 등록해서 작은 시작을 만들어보세요!'))
-          : Column(children: pending.take(4).map((selection) => InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: () => openMission(context, selection),
-              child: Padding(padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2), child: Row(children: [
-                Container(width: 43, height: 43, decoration: BoxDecoration(color: MiColors.lavender, borderRadius: BorderRadius.circular(13))),
-                const SizedBox(width: 10),
-                Expanded(child: Text(selection.mission.title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16))),
-                const Icon(Icons.radio_button_unchecked_rounded, color: MiColors.lavender, size: 28),
-                const SizedBox(width: 8),
-              ])),
-            )).toList())),
+      MiCard(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: allMissions.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.all(18),
+                child: Text('아직 미션이 없어요.\n새 과제를 등록해서 작은 시작을 만들어보세요!'),
+              )
+            : Column(
+                children: allMissions.take(4).map((selection) {
+                  final done = selection.mission.done;
+                  final missionKey = '${selection.task.id}::${selection.mission.id}';
+                  final saving = _updatingMissionKeys.contains(missionKey);
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: done ? null : () => openMission(context, selection),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 43,
+                            height: 43,
+                            decoration: BoxDecoration(
+                              color: done ? MiColors.lavenderSoft : MiColors.lavender,
+                              borderRadius: BorderRadius.circular(13),
+                            ),
+                            child: done
+                                ? const Icon(Icons.check_rounded, color: MiColors.lavender)
+                                : null,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              selection.mission.title,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 16,
+                                color: done ? MiColors.muted : MiColors.ink,
+                                decoration: done ? TextDecoration.lineThrough : null,
+                              ),
+                            ),
+                          ),
+                          // 행을 누르면 타이머 화면, 동그라미를 누르면 체크/해제.
+                          IconButton(
+                            tooltip: done ? '완료 체크 해제하기' : '미션 바로 완료하기',
+                            onPressed: saving
+                                ? null
+                                : () => _toggleMissionFromHome(selection),
+                            icon: saving
+                                ? const SizedBox(
+                                    width: 22, height: 22,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : Container(
+                                    width: 30,
+                                    height: 30,
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Colors.white,
+                                      border: Border.all(color: Colors.black, width: 2),
+                                    ),
+                                    child: done
+                                        ? Container(
+                                            decoration: const BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: MiColors.lavender,
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+      ),
       const SizedBox(height: 14),
       InkWell(
         borderRadius: BorderRadius.circular(20),
@@ -332,6 +440,48 @@ class SettingsTab extends StatelessWidget {
             if (shouldReset == true) {
               await store.resetJudgeLevel();
             }
+          },
+        )),
+        const SizedBox(height: 14),
+        MiCard(child: ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.delete_sweep_outlined, color: MiColors.lavender),
+          title: const Text('판결 기록 초기화'),
+          subtitle: const Text('판결 내역과 성취 통계만 삭제하기'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () async {
+            if (store.records.isEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('삭제할 판결 기록이 없어요.')),
+              );
+              return;
+            }
+            final count = store.records.length;
+            final shouldClear = await showDialog<bool>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: const Text('판결 기록을 초기화할까요?'),
+                content: Text('기록 $count개와 성취 통계가 삭제돼요.\n'
+                    '삭제한 기록은 복구할 수 없어요.\n\n'
+                    '과제, 미션 체크 상태, 레벨과 경험치는 그대로 유지돼요.'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: const Text('취소'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                    child: const Text('기록 삭제'),
+                  ),
+                ],
+              ),
+            );
+            if (shouldClear != true) return;
+            await store.clearJudgmentHistory();
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('판결 기록이 초기화됐어요.')),
+            );
           },
         )),
         const SizedBox(height: 22),

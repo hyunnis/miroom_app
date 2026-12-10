@@ -19,6 +19,13 @@ class MiRoomStore extends ChangeNotifier {
   List<StudyTask> tasks = [];
   List<JudgmentRecord> records = [];
 
+  // 레벨 초기화 이후 지급된 XP만 취소할 수 있도록 관리합니다.
+  // 같은 미션을 체크/해제해도 경험치가 중복 지급되지 않습니다.
+  final Set<String> _creditedMissionKeys = <String>{};
+
+  String _missionKey(String taskId, String missionId) =>
+      '${Uri.encodeComponent(taskId)}::${Uri.encodeComponent(missionId)}';
+
   static Future<MiRoomStore> load() async {
     final store = MiRoomStore._(SharedPreferencesAsync());
     try {
@@ -47,6 +54,32 @@ class MiRoomStore extends ChangeNotifier {
         .whereType<Map>()
         .map((item) => JudgmentRecord.fromJson(Map<String, dynamic>.from(item)))
         .toList();
+
+    _creditedMissionKeys.clear();
+    final savedCredits = data['creditedMissionKeys'];
+    if (savedCredits is List) {
+      _creditedMissionKeys.addAll(savedCredits.whereType<String>());
+    } else {
+      // v7 이전 저장 데이터 호환: 현재 XP에 포함된 최근 완료 미션만 추정합니다.
+      // 레벨을 초기화하여 XP가 0인 상태면 이전 완료 미션은 차감하지 않습니다.
+      var creditsRemaining = totalXp ~/ 30;
+      for (final record in records) {
+        if (creditsRemaining <= 0) break;
+        bool linked = false;
+        for (final task in tasks) {
+          if (task.title != record.taskTitle) continue;
+          for (final mission in task.missions) {
+            if (mission.done && mission.title == record.title &&
+                _creditedMissionKeys.add(_missionKey(task.id, mission.id))) {
+              creditsRemaining--;
+              linked = true;
+              break;
+            }
+          }
+          if (linked) break;
+        }
+      }
+    }
   }
 
   Future<void> _save() async {
@@ -63,6 +96,7 @@ class MiRoomStore extends ChangeNotifier {
         'costume': costume,
         'tasks': tasks.map((task) => task.toJson()).toList(),
         'records': records.map((record) => record.toJson()).toList(),
+        'creditedMissionKeys': _creditedMissionKeys.toList(),
       }));
     } catch (error) {
       debugPrint('MI+ROOM local data could not be saved: $error');
@@ -155,8 +189,11 @@ class MiRoomStore extends ChangeNotifier {
     if (mission.done) return false;
     mission.done = true;
     totalXp += 30;
+    final key = _missionKey(taskId, missionId);
+    _creditedMissionKeys.add(key);
     records.insert(0, JudgmentRecord(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      // 미션을 명확하게 식별해 체크 해제 시 정확한 판결 기록을 되돌립니다.
+      id: 'mission:$key',
       title: mission.title,
       taskTitle: task.title,
       completedAt: DateTime.now(),
@@ -166,9 +203,46 @@ class MiRoomStore extends ChangeNotifier {
     return true;
   }
 
+  /// 완료 체크를 취소합니다. 해당 미션의 판결 기록을 지우고,
+  /// 레벨 초기화 이후 받은 XP인 경우에만 +30 XP 보상을 되돌립니다.
+  Future<bool> uncompleteMission(String taskId, String missionId) async {
+    final taskIndex = tasks.indexWhere((task) => task.id == taskId);
+    if (taskIndex == -1) return false;
+    final task = tasks[taskIndex];
+    final missionIndex = task.missions.indexWhere((mission) => mission.id == missionId);
+    if (missionIndex == -1) return false;
+    final mission = task.missions[missionIndex];
+    if (!mission.done) return false;
+
+    mission.done = false;
+    final key = _missionKey(taskId, missionId);
+    if (_creditedMissionKeys.remove(key)) {
+      totalXp = totalXp >= 30 ? totalXp - 30 : 0;
+    }
+
+    // 새 기록은 고유 ID로 삭제. 기존 v7 기록은 과제명/미션명으로 역호환.
+    var recordIndex = records.indexWhere((record) => record.id == 'mission:$key');
+    if (recordIndex == -1) {
+      recordIndex = records.indexWhere((record) =>
+          record.taskTitle == task.title && record.title == mission.title);
+    }
+    if (recordIndex != -1) records.removeAt(recordIndex);
+
+    await _save();
+    return true;
+  }
+
   /// 개발/시연용: 기존 과제와 판결 기록은 유지하고 경험치만 초기화합니다.
   Future<void> resetJudgeLevel() async {
     totalXp = 0;
+    _creditedMissionKeys.clear();
+    await _save();
+  }
+
+  /// 판결 기록 목록과 최근 성취 통계만 초기화합니다.
+  /// 과제/미션 체크 상태, 레벨, 경험치와 계정 설정은 유지합니다.
+  Future<void> clearJudgmentHistory() async {
+    records.clear();
     await _save();
   }
 
