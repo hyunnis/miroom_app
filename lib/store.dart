@@ -11,6 +11,8 @@ class MiRoomStore extends ChangeNotifier {
   bool signedIn = false;
   String email = '';
   String nickname = '아기판사';
+  String profileName = '';
+  String profilePhotoBase64 = '';
   int dailyGoal = 3;
   bool notifications = true;
   int totalXp = 0;
@@ -46,6 +48,8 @@ class MiRoomStore extends ChangeNotifier {
     signedIn = data['signedIn'] == true;
     email = data['email'] as String? ?? '';
     nickname = data['nickname'] as String? ?? '아기판사';
+    profileName = data['profileName'] as String? ?? '';
+    profilePhotoBase64 = data['profilePhotoBase64'] as String? ?? '';
     dailyGoal = (data['dailyGoal'] as num?)?.toInt() ?? 3;
     notifications = data['notifications'] != false;
     totalXp = (data['totalXp'] as num?)?.toInt() ?? 0;
@@ -141,6 +145,8 @@ class MiRoomStore extends ChangeNotifier {
         'signedIn': signedIn,
         'email': email,
         'nickname': nickname,
+        'profileName': profileName,
+        'profilePhotoBase64': profilePhotoBase64,
         'dailyGoal': dailyGoal,
         'notifications': notifications,
         'totalXp': totalXp,
@@ -290,9 +296,11 @@ class MiRoomStore extends ChangeNotifier {
     final allDone = mission.substeps.every((item) => item.done);
     if (allDone && !mission.done) {
       mission.done = true;
-      totalXp += 30;
       final key = _missionKey(taskId, missionId);
-      _creditedMissionKeys.add(key);
+      // MIROOM_VERDICT_V40_STORE: 동일 미션의 XP는 한번만 적립
+      final newlyCredited = _creditedMissionKeys.add(key);
+      if (newlyCredited) totalXp += 30;
+      records.removeWhere((record) => record.id == 'mission:$key');
       records.insert(0, JudgmentRecord(
         id: 'mission:$key',
         title: mission.title,
@@ -354,9 +362,11 @@ class MiRoomStore extends ChangeNotifier {
     if (mission.substeps.isNotEmpty &&
         mission.substeps.any((step) => !step.done)) return false;
     mission.done = true;
-    totalXp += 30;
     final key = _missionKey(taskId, missionId);
-    _creditedMissionKeys.add(key);
+    // MIROOM_VERDICT_V40_STORE: 동일 미션의 XP는 한번만 적립
+    final newlyCredited = _creditedMissionKeys.add(key);
+    if (newlyCredited) totalXp += 30;
+    records.removeWhere((record) => record.id == 'mission:$key');
     records.insert(0, JudgmentRecord(
       // 미션을 명확하게 식별해 체크 해제 시 정확한 판결 기록을 되돌립니다.
       id: 'mission:$key',
@@ -407,6 +417,23 @@ class MiRoomStore extends ChangeNotifier {
 
   Future<void> setCostume(String newCostume) async {
     costume = newCostume;
+    await _save();
+  }
+
+  /// 이름/닉네임/사진만 수정합니다. 미션, XP, 판결 기록은 유지합니다.
+  /// photoBase64가 null이면 기존 사진 유지, ''이면 사진 제거.
+  Future<void> updateProfile({
+    required String name,
+    required String newNickname,
+    String? photoBase64,
+  }) async {
+    final cleanedNickname = newNickname.trim();
+    if (cleanedNickname.isEmpty) {
+      throw ArgumentError('닉네임을 입력해 주세요.');
+    }
+    profileName = name.trim();
+    nickname = cleanedNickname;
+    if (photoBase64 != null) profilePhotoBase64 = photoBase64;
     await _save();
   }
 

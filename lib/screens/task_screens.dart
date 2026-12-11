@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../miroom_verdict_v40.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -59,41 +60,158 @@ Future<bool> showMiRoomCancelTaskDialog(
 }
 
 
-class TaskListScreen extends StatelessWidget {
-  const TaskListScreen({super.key, required this.store});
+enum MiRoomTaskFilter { all, overdue, ongoing, completed }
+
+class TaskListScreen extends StatefulWidget {
+  const TaskListScreen({
+    super.key,
+    required this.store,
+    this.initialFilter = MiRoomTaskFilter.all,
+  });
   final MiRoomStore store;
+  final MiRoomTaskFilter initialFilter;
+
+  @override
+  State<TaskListScreen> createState() => _TaskListScreenState();
+}
+
+class _TaskListScreenState extends State<TaskListScreen> {
+  late MiRoomTaskFilter _filter;
+
+  @override
+  void initState() {
+    super.initState();
+    _filter = widget.initialFilter;
+  }
+
+  bool _matchesFilter(StudyTask task) => switch (_filter) {
+    MiRoomTaskFilter.all => true,
+    MiRoomTaskFilter.overdue => miRoomIsOverdue(task),
+    MiRoomTaskFilter.ongoing => !task.isCompleted && !miRoomIsOverdue(task),
+    MiRoomTaskFilter.completed => task.isCompleted,
+  };
+
+  Widget _filterChip(MiRoomTaskFilter value, String label, int count) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 7),
+      child: ChoiceChip(
+        label: Text('$label $count'),
+        selected: _filter == value,
+        onSelected: (_) => setState(() => _filter = value),
+        selectedColor: MiColors.lavenderSoft,
+        labelStyle: TextStyle(
+          color: _filter == value ? MiColors.plum : MiColors.muted,
+          fontWeight: _filter == value ? FontWeight.w800 : FontWeight.w600,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('내 과제 목록')),
-    body: AnimatedBuilder(animation: store, builder: (context, _) => ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        SectionLabel('작은 시작을 모아봐요 🌱'),
-        const SizedBox(height: 15),
-        ...store.tasks.map((task) => Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TaskDetailScreen(store: store, taskId: task.id))), child: MiCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(child: Text(task.title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17))),
-              if (miRoomIsOverdue(task)) const Text('마감 지남', style: TextStyle(fontSize: 12, color: Color(0xFFC05D37), fontWeight: FontWeight.w800)),
-              if (task.isCompleted) const Text('완료!', style: TextStyle(fontSize: 12, color: MiColors.lavender, fontWeight: FontWeight.w800)),
-            ]),
+    body: AnimatedBuilder(
+      animation: widget.store,
+      builder: (context, _) {
+        final all = widget.store.tasks;
+        final overdue = all.where(miRoomIsOverdue).length;
+        final completed = all.where((task) => task.isCompleted).length;
+        final visible = all.where(_matchesFilter).toList();
+        if (_filter == MiRoomTaskFilter.overdue) {
+          visible.sort((a, b) => a.dueAt!.compareTo(b.dueAt!));
+        }
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 32),
+          children: [
+            const SectionLabel('작은 시작을 모아봐요 🌱'),
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                _filterChip(MiRoomTaskFilter.all, '전체', all.length),
+                _filterChip(MiRoomTaskFilter.overdue, '마감 지남', overdue),
+                _filterChip(MiRoomTaskFilter.ongoing, '진행 중', all.length - overdue - completed),
+                _filterChip(MiRoomTaskFilter.completed, '전체 완료', completed),
+              ]),
+            ),
+            const SizedBox(height: 14),
+            if (visible.isEmpty)
+              MiCard(color: MiColors.lavenderPale, child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: Text(
+                  _filter == MiRoomTaskFilter.overdue
+                    ? '마감이 지난 미완료 과제가 없어요! 🎉'
+                    : _filter == MiRoomTaskFilter.completed
+                      ? '아직 완료한 과제가 없어요. 작은 단계부터 시작해봐요!'
+                      : _filter == MiRoomTaskFilter.ongoing
+                        ? '진행 중인 과제가 없어요.'
+                        : '아직 과제가 없어요. 첫 과제를 등록해보세요!',
+                  style: const TextStyle(color: MiColors.plum),
+                ),
+              )),
+            for (final task in visible)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => TaskDetailScreen(store: widget.store, taskId: task.id),
+                  )),
+                  child: MiCard(child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Expanded(child: Text(task.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16))),
+                        const SizedBox(width: 7),
+                        if (miRoomIsOverdue(task))
+                          const Text('마감 지남', style: TextStyle(
+                            fontSize: 11, color: Color(0xFFC05D37), fontWeight: FontWeight.w800)),
+                        if (task.isCompleted)
+                          const Text('전체 완료', style: TextStyle(
+                            fontSize: 11, color: MiColors.lavender, fontWeight: FontWeight.w800)),
+                      ]),
+                      const SizedBox(height: 8),
+                      Text('${task.type} · ${task.completedCount}/${task.missions.length}개 완료',
+                        style: const TextStyle(color: MiColors.muted, fontSize: 12)),
+                      if (task.dueAt != null) ...[
+                        const SizedBox(height: 3),
+                        Text('마감 ${shortDate(task.dueAt!)}',
+                          style: TextStyle(
+                            color: miRoomIsOverdue(task)
+                              ? const Color(0xFFC05D37) : MiColors.muted,
+                            fontSize: 12,
+                          )),
+                      ],
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: LinearProgressIndicator(
+                          value: task.missions.isEmpty
+                            ? 0 : task.completedCount / task.missions.length,
+                          minHeight: 7,
+                          backgroundColor: MiColors.lavenderSoft,
+                          color: MiColors.lavender,
+                        ),
+                      ),
+                    ],
+                  )),
+                ),
+              ),
             const SizedBox(height: 9),
-            Row(children: [
-              Text('${task.type} · ${task.completedCount}/${task.missions.length}개 완료', style: const TextStyle(color: MiColors.muted)),
-              const Spacer(),
-              if (task.dueAt != null) Text('마감 ${shortDate(task.dueAt!)}', style: const TextStyle(color: MiColors.muted, fontSize: 12)),
-            ]),
-            const SizedBox(height: 9),
-            ClipRRect(borderRadius: BorderRadius.circular(10), child: LinearProgressIndicator(value: task.missions.isEmpty ? 0 : task.completedCount / task.missions.length, minHeight: 8, backgroundColor: MiColors.lavenderSoft, color: MiColors.lavender)),
-          ]))),
-        )),
-        if (store.tasks.isEmpty) const MiCard(child: Text('아직 과제가 없어요. 첫 과제를 등록해보세요!')),
-        const SizedBox(height: 12),
-        PurpleButton(label: '새 과제 등록하기', icon: Icons.add, onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TaskCreateScreen(store: store)))),
-      ],
-    )),
+            PurpleButton(
+              label: '새 과제 등록하기',
+              icon: Icons.add,
+              onPressed: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => TaskCreateScreen(store: widget.store),
+              )),
+            ),
+          ],
+        );
+      },
+    ),
   );
 }
 
@@ -124,13 +242,17 @@ class TaskDetailScreen extends StatelessWidget {
 
   Future<void> _pickDate(BuildContext context, StudyTask task, {bool tomorrow = false}) async {
     final now = DateTime.now();
-    final tomorrowDate = DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+    final today = DateTime(now.year, now.month, now.day);
+    final tomorrowDate = today.add(const Duration(days: 1));
+    final savedDate = task.dueAt;
+    final initial = savedDate != null && !savedDate.isBefore(today)
+      ? savedDate : today;
     final picked = tomorrow
         ? tomorrowDate
         : await showDatePicker(
             context: context,
-            initialDate: task.dueAt != null && !task.dueAt!.isBefore(now) ? task.dueAt! : now,
-            firstDate: DateTime(now.year - 1),
+            initialDate: initial,
+            firstDate: today,
             lastDate: DateTime(now.year + 10),
           );
     if (picked == null) return;
@@ -203,6 +325,7 @@ class TaskDetailScreen extends StatelessWidget {
     if (!before && mission.done) {
       await showMiRoomMissionSuccessDialog(
         context, missionTitle: mission.title,
+        isTaskComplete: task.isCompleted,
         promotedFrom: previousRank != store.judgeTitle ? previousRank : null,
         promotedTo: store.judgeTitle,
       );
@@ -228,6 +351,8 @@ class TaskDetailScreen extends StatelessWidget {
     final matches = store.tasks.where((task) => task.id == taskId);
     if (matches.isEmpty) return const Scaffold(body: Center(child: Text('과제를 찾을 수 없어요.')));
     final task = matches.first;
+    final editableMissions = task.missions.where((mission) =>
+      !mission.done && mission.substeps.every((step) => !step.done)).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('과제 상세')),
       body: ListView(padding: const EdgeInsets.all(22), children: [
@@ -240,6 +365,9 @@ class TaskDetailScreen extends StatelessWidget {
           value: task.missions.isEmpty ? 0 : task.completedCount / task.missions.length,
           minHeight: 10, color: MiColors.lavender, backgroundColor: MiColors.lavenderSoft,
         )),
+        // MIROOM_VERDICT_V40_TASKS: 판결은 과제 진행 상황을 설명하는 카드입니다.
+        const SizedBox(height: 14),
+        MiRoomVerdictCard(task: task),
         if (!task.isCompleted) ...[
           const SizedBox(height: 16),
           MiCard(color: miRoomIsOverdue(task) ? const Color(0xFFFFF2E8) : MiColors.lavenderPale,
@@ -251,8 +379,20 @@ class TaskDetailScreen extends StatelessWidget {
                 style: const TextStyle(color: MiColors.muted, fontSize: 13)),
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 4, children: [
-                OutlinedButton(onPressed: () => _pickDate(context, task, tomorrow: true), child: const Text('내일로 이월')),
-                OutlinedButton(onPressed: () => _pickDate(context, task), child: const Text('날짜 변경')),
+                OutlinedButton(
+                  onPressed: () => _pickDate(context, task, tomorrow: true),
+                  child: const Text('내일로 이월'),
+                ),
+                OutlinedButton(
+                  onPressed: () => _pickDate(context, task),
+                  child: const Text('날짜 변경'),
+                ),
+                if (editableMissions.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () => _splitMission(context, task, editableMissions.first),
+                    icon: const Icon(Icons.account_tree_outlined, size: 16),
+                    label: const Text('남은 미션 작게 나누기'),
+                  ),
               ]),
             ]),
           ),
@@ -341,7 +481,6 @@ class TaskDetailScreen extends StatelessWidget {
             )),
           );
         }),
-        if (task.isCompleted) const MiCard(color: MiColors.lavenderSoft, child: Text('🎉 모든 미션을 완료했어요! 멋진 판결입니다.')),
         const SizedBox(height: 24),
         Center(child: TextButton.icon(
           onPressed: () => _confirmCancelTask(context, task),
@@ -739,6 +878,7 @@ class _MissionFocusScreenState extends State<MissionFocusScreen> {
         builder: (_) => VerdictScreen(
           store: widget.store,
           missionTitle: widget.selection.mission.title,
+          isTaskComplete: widget.selection.task.isCompleted,
           promotedFrom: promoted ? previousRank : null,
         ),
       ),
@@ -757,6 +897,7 @@ class _MissionFocusScreenState extends State<MissionFocusScreen> {
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => VerdictScreen(
         store: widget.store,
         missionTitle: selection.mission.title,
+        isTaskComplete: selection.task.isCompleted,
         promotedFrom: previousRank != widget.store.judgeTitle ? previousRank : null,
       )));
     }
@@ -835,10 +976,11 @@ class _MissionFocusScreenState extends State<MissionFocusScreen> {
 }
 
 class VerdictScreen extends StatelessWidget {
-  const VerdictScreen({super.key, required this.store, required this.missionTitle, this.promotedFrom});
+  const VerdictScreen({super.key, required this.store, required this.missionTitle, this.promotedFrom, this.isTaskComplete = false});
   final MiRoomStore store;
   final String missionTitle;
   final String? promotedFrom;
+  final bool isTaskComplete;
 
   void home(BuildContext context, int tab) {
     store.setTab(tab);
@@ -862,11 +1004,15 @@ class VerdictScreen extends StatelessWidget {
       const SizedBox(height: 16),
       const MiRoomSuccessCat(width: 340, height: 210),
       const SizedBox(height: 10),
-      const Text('미션 성공!', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: MiColors.plum)),
+      Text(isTaskComplete ? '전체 완료! 🎉' : '미션 성공!',
+        style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: MiColors.plum)),
       const SizedBox(height: 10),
       Text('“$missionTitle”', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
       const SizedBox(height: 8),
-      const Text('한 단계를 실제로 마쳤다는 것만으로 충분히 멋져요!\n오늘의 판결은 긍정적 실천 판결입니다. ⚖️', textAlign: TextAlign.center, style: TextStyle(color: MiColors.muted, height: 1.6)),
+      Text(isTaskComplete
+        ? '과제의 모든 미션을 완료했어요!\n오늘의 판결은 전체 완료 · 미션 성공 판결입니다. ⚖️'
+        : '한 단계를 실제로 마쳤다는 것만으로 충분히 멋져요!\n오늘의 판결은 긍정적 실천 판결입니다. ⚖️',
+        textAlign: TextAlign.center, style: const TextStyle(color: MiColors.muted, height: 1.6)),
       const SizedBox(height: 12),
       const Text('판결 기준: 사용자가 수행을 직접 확인한 미션 1개 = +30 XP\n100 XP 누적마다 레벨이 1 상승해요.',
         textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: MiColors.muted)),
@@ -948,9 +1094,11 @@ class MiRoomSuccessCat extends StatelessWidget {
 }
 
 // 홈 화면의 원형 버튼으로 바로 완료했을 때도 성공 축하를 보여줍니다.
+// MIROOM_COMPLETE_LABEL_V42: 화면 표시만 변경합니다. XP·판결 데이터는 변경하지 않습니다.
 Future<void> showMiRoomMissionSuccessDialog(
   BuildContext context, {
   required String missionTitle,
+  bool isTaskComplete = false,
   String? promotedFrom,
   String? promotedTo,
 }) async {
@@ -958,7 +1106,7 @@ Future<void> showMiRoomMissionSuccessDialog(
     context: context,
     builder: (dialogContext) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      title: const Text('⚖️ 미션 성공!', textAlign: TextAlign.center),
+      title: Text(isTaskComplete ? '🎉 전체 완료!' : '⚖️ 미션 성공!', textAlign: TextAlign.center),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

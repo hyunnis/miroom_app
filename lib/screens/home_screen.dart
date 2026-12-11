@@ -8,6 +8,7 @@ import '../widgets/ui.dart';
 import 'growth_screens.dart';
 import 'history_screen.dart';
 import 'task_screens.dart';
+import 'profile_edit_screen.dart';
 
 class HomeShell extends StatelessWidget {
   const HomeShell({super.key, required this.store});
@@ -318,6 +319,8 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
       await showMiRoomMissionSuccessDialog(
         context,
         missionTitle: mission.title,
+        // MIROOM_COMPLETE_LABEL_V42: 모든 미션을 마쳤는지 화면으로 전달
+        isTaskComplete: selection.task.isCompleted,
         promotedFrom: previousRank != store.judgeTitle ? previousRank : null,
         promotedTo: store.judgeTitle,
       );
@@ -439,6 +442,20 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _moveOverdueToTomorrow(StudyTask task) async {
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day)
+      .add(const Duration(days: 1));
+    final updated = await store.rescheduleTask(task.id, tomorrow);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(updated
+        ? '“${task.title}” 과제 마감일을 내일로 바꿨어요. 완료 기록은 그대로예요.'
+        : '일정을 변경하지 못했어요. 과제 상태를 확인해 주세요.'),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final allMissions = <MissionSelection>[];
@@ -451,10 +468,8 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
       }
     }
     final today = DateTime.now();
-    final hasOverdue = store.tasks.any((task) =>
-      !task.isCompleted && task.dueAt != null &&
-      DateTime(task.dueAt!.year, task.dueAt!.month, task.dueAt!.day)
-        .isBefore(DateTime(today.year, today.month, today.day)));
+    final overdueTasks = store.tasks.where(miRoomIsOverdue).toList()
+      ..sort((a, b) => a.dueAt!.compareTo(b.dueAt!));
     const primary = Color(0xFF9D73DD);
     const dark = Color(0xFF402A47);
     const muted = Color(0xFF8E829B);
@@ -536,6 +551,77 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
                 ),
               ),
             ),
+            if (overdueTasks.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF8F0),
+                  border: Border.all(color: const Color(0xFFF4DFC9)),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      const Icon(Icons.event_available_outlined,
+                        size: 19, color: Color(0xFFA66C41)),
+                      const SizedBox(width: 7),
+                      Expanded(child: Text(
+                        '마감 지난 과제 ${overdueTasks.length}개',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13, color: Color(0xFF805737)),
+                      )),
+                      TextButton(
+                        onPressed: () => _openPage(context, TaskListScreen(
+                          store: store,
+                          initialFilter: MiRoomTaskFilter.overdue,
+                        )),
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFF9064BD),
+                          padding: const EdgeInsets.symmetric(horizontal: 5),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        child: const Text('모두 보기', style: TextStyle(fontSize: 12)),
+                      ),
+                    ]),
+                    Text(overdueTasks.first.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+                        color: Color(0xFF3F3343))),
+                    const SizedBox(height: 4),
+                    const Text('못 끝냈어도 괜찮아요. 일정을 다시 잡아볼까요?',
+                      style: TextStyle(fontSize: 11, color: Color(0xFF8F7E88))),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      Expanded(child: OutlinedButton(
+                        onPressed: () => _moveOverdueToTomorrow(overdueTasks.first),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF805737),
+                          minimumSize: const Size.fromHeight(35),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                        ),
+                        child: const Text('내일로 이월', style: TextStyle(fontSize: 12)),
+                      )),
+                      const SizedBox(width: 8),
+                      Expanded(child: FilledButton(
+                        onPressed: () => _openPage(context, TaskDetailScreen(
+                          store: store, taskId: overdueTasks.first.id,
+                        )),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF9D73DD),
+                          minimumSize: const Size.fromHeight(35),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                        ),
+                        child: const Text('다시 계획하기', style: TextStyle(fontSize: 12)),
+                      )),
+                    ]),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
             Row(children: [
               const Expanded(child: Text('오늘의 미션', style: TextStyle(
@@ -604,27 +690,6 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
                 ],
               ]),
             ),
-            if (hasOverdue) ...[
-              const SizedBox(height: 11),
-              InkWell(
-                borderRadius: BorderRadius.circular(15),
-                onTap: () => _openPage(context, TaskListScreen(store: store)),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFF4EB),
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: const Row(children: [
-                    Icon(Icons.event_note_outlined, size: 20, color: Color(0xFFB3784C)),
-                    SizedBox(width: 10),
-                    Expanded(child: Text('미완료 과제를 내일로 옮기거나 다시 나눠볼까요?',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF805737), fontWeight: FontWeight.w600))),
-                    Icon(Icons.chevron_right_rounded, size: 21, color: Color(0xFFB3784C)),
-                  ]),
-                ),
-              ),
-            ],
             const SizedBox(height: 14),
             InkWell(
               borderRadius: BorderRadius.circular(16),
@@ -676,7 +741,23 @@ class SettingsTab extends StatelessWidget {
         const Text('설정', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: MiColors.plum)),
         const SizedBox(height: 25),
         MiCard(child: Column(children: [
-          ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.person_outline), title: const Text('내 정보'), subtitle: Text('${store.nickname}  ·  ${store.email}')),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: MiRoomProfileAvatar(
+              photoBase64: store.profilePhotoBase64,
+              radius: 23,
+            ),
+            title: const Text('내 프로필'),
+            subtitle: Text(store.profileName.trim().isNotEmpty
+                ? '${store.profileName} · ${store.nickname}'
+                : '${store.nickname} · ${store.email}'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ProfileEditScreen(store: store),
+              ),
+            ),
+          ),
           const Divider(),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('알림 받기'), subtitle: const Text('설정 상태만 저장됩니다 (실제 푸시 알림 미구현)'), value: store.notifications, onChanged: store.setNotifications),
           const Divider(),
