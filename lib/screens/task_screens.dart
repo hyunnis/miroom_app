@@ -5,6 +5,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/ui.dart';
+import 'reschedule_encouragement_screen.dart';
 
 // 과제의 종류에 따라 실행 가능한 5~20분 단위의 시작 행동을 제안합니다.
 // 사용자에게 강제하지 않으며, 다음 화면에서 모두 편집·삭제·재정렬할 수 있습니다.
@@ -258,6 +259,20 @@ class TaskDetailScreen extends StatelessWidget {
     if (picked == null) return;
     final ok = await store.rescheduleTask(task.id, picked);
     if (!context.mounted) return;
+    // MIROOM_RESCHEDULE_ENCOURAGEMENT_V44: only for the tomorrow shortcut.
+    if (ok && tomorrow) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => RescheduleEncouragementScreen(
+            store: store,
+            task: task,
+            newDueDate: picked,
+          ),
+        ),
+      );
+      return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(ok ? '마감일을 ${shortDate(picked)}로 변경했어요. 미션은 그대로예요!' : '날짜를 변경할 수 없어요.'),
     ));

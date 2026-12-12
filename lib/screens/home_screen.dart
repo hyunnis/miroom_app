@@ -8,6 +8,7 @@ import '../widgets/ui.dart';
 import 'growth_screens.dart';
 import 'history_screen.dart';
 import 'task_screens.dart';
+import 'reschedule_encouragement_screen.dart';
 import 'profile_edit_screen.dart';
 
 class HomeShell extends StatelessWidget {
@@ -442,18 +443,30 @@ class _HomeTabState extends State<_HomeTab> with WidgetsBindingObserver {
     );
   }
 
+  // MIROOM_RESCHEDULE_ENCOURAGEMENT_V44: show feedback after a successful save.
   Future<void> _moveOverdueToTomorrow(StudyTask task) async {
     final now = DateTime.now();
     final tomorrow = DateTime(now.year, now.month, now.day)
-      .add(const Duration(days: 1));
+        .add(const Duration(days: 1));
     final updated = await store.rescheduleTask(task.id, tomorrow);
     if (!mounted) return;
+    if (!updated) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('일정을 변경하지 못했어요. 다시 시도해 주세요.')),
+      );
+      return;
+    }
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(updated
-        ? '“${task.title}” 과제 마감일을 내일로 바꿨어요. 완료 기록은 그대로예요.'
-        : '일정을 변경하지 못했어요. 과제 상태를 확인해 주세요.'),
-    ));
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => RescheduleEncouragementScreen(
+          store: store,
+          task: task,
+          newDueDate: tomorrow,
+          openDetailOnPlan: true,
+        ),
+      ),
+    );
   }
 
   @override

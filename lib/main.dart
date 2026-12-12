@@ -52,7 +52,7 @@ class _EntryFlowState extends State<_EntryFlow> {
     super.initState();
     _signedIn = widget.store.signedIn;
     widget.store.addListener(_onStoreChanged);
-    _splashTimer = Timer(const Duration(milliseconds: 2400), () {
+    _splashTimer = Timer(const Duration(milliseconds: 15000), () {
       if (mounted) setState(() => _isSplashVisible = false);
     });
   }
